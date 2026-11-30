@@ -17,9 +17,19 @@ MD_NUMBERED = enable_custom_markup(numbered.enable(make_markdown()))  # 基于 n
 MD_CUSTOM = enable_custom_markup(make_markdown())  # 基于 none 的模板用这个
 
 
+def read_autocorrect(meta, problems):
+    """frontmatter 的 autocorrect: true 打开英文的自动修正（句首大写、单独的 i、标点后的空格），见 md_render.autocorrect。"""
+    value = meta.get("autocorrect", False)
+    if isinstance(value, bool):
+        return value
+    problems.append(f'Invalid value for "autocorrect": {value}. Expected true or false')
+    return False
+
+
 def render_body(meta, body, env, root, rel):
     """按 frontmatter 选的模板渲染正文，返回 (HTML, 给前端的模板信息, 问题)。前端只看模板信息，不需要知道是哪个模板。"""
     template = template_loader.load_template(meta, root, rel)
+    env["autocorrect"] = read_autocorrect(meta, template["problems"])
     info = {
         "doc_class": template["doc_class"],
         "show_head": template["base"] != "numbered",  # numbered 的题目、作者和摘要在正文的开头
@@ -35,6 +45,6 @@ def render_body(meta, body, env, root, rel):
     text = template_style.apply_text(numbered.text_for(template["lang"]), template["values"])
     env["numbered_text"] = text
     info["toc_title"] = text["toc"]
-    render_inline = lambda value: MD_CUSTOM.renderInline(value, {"line_offset": 0})  # noqa: E731
+    render_inline = lambda value: MD_CUSTOM.renderInline(value, {"line_offset": 0, "autocorrect": env["autocorrect"]})  # noqa: E731
     html = numbered.front_matter_html(meta, text, render_inline) + MD_NUMBERED.render(numbered.prepare_source(body), env)
     return html, info, template["problems"]

@@ -451,7 +451,7 @@ def load_markdown(path, rel):
             first_heading = plain_text(MD.renderInline(title_line))
         # 否则标题用文件名：好几章的笔记，第一章的名字不是整篇的名字
     else:
-        html = MD.render(body)
+        html = MD.render(body, {"autocorrect": meta.get("autocorrect") is True})  # 英文的自动修正，见 md_render.autocorrect
         heading = re.search(r"<h1\b[^>]*>(.*?)</h1>", html, re.S)
         if heading and not re.sub(r"<!--.*?-->", "", html[:heading.start()], flags=re.S).strip():  # 页面已经显示标题，开头的一级标题不再重复
             html = html[heading.end():]

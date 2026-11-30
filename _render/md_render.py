@@ -230,6 +230,73 @@ def replace_emoji(state):
                 child.content = EMOJI_CODE.sub(lambda m: EMOJI.get(m.group(1), m.group(0)), child.content)
 
 
+# ---------- 自动修正英文的小错误 ----------
+# frontmatter 写 autocorrect: true 时才做，只改显示出来的结果，不改文件。代码、公式、链接地址、HTML 都不动。
+# 1. 标点后面忘了空格：, ; : ! ? 后面直接跟字母时加一个空格（1,000、12:30 后面是数字，不动）；
+#    句号只在后面是大写字母、前面的词至少两个字母时加（hello.World），main.py、example.com、U.S.、3.5 不动
+# 2. 单独的 i 写成 I，包括 i'm、i've、i'll、i'd；i.e. 和 (i) 这种编号不动
+# 3. 句子开头的小写字母改成大写：段落、标题、列表项、表格格子的开头，以及 . ! ? 加空格之后。
+#    e.g.、i.e.、etc.、Fig. 这类缩写和省略号 ... 后面不算新句子
+SPACE_AFTER = re.compile(r"(?<=[A-Za-z0-9)\]\"'’”])([,;:!?])(?=[A-Za-z])|(?<=[A-Za-z]{2})(\.)(?=[A-Z])")
+LONE_I = re.compile(r"(?<![\w'’.\-/])i(?=['’](?:m|ve|ll|d)\b|(?![\w'’\-]|\.e\.))")
+NOT_SENTENCE_END = {"e.g", "i.e", "etc", "vs", "cf", "al", "approx", "fig", "figs", "eq", "eqs", "no", "nos",
+                    "sec", "ch", "vol", "pp", "p", "dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "ca", "resp"}
+SENTENCE_OPENERS = set("\"'“‘([")
+SENTENCE_CLOSERS = set("\"'”’)]")
+PREVIOUS_WORD = re.compile(r"([A-Za-z][A-Za-z.]*)$")
+
+
+def fix_lone_i(text):
+    def replace(match):
+        start = match.start()
+        if text[start - 1:start] == "(" and text[start + 1:start + 2] == ")":  # (i)、(ii) 这样的编号
+            return "i"
+        return "I"
+    return LONE_I.sub(replace, text)
+
+
+def capitalize_sentences(text, state):
+    """state 是 [要大写, 刚遇到句末标点]，跨着同一段里的几段文字传下去。"""
+    out = []
+    for index, char in enumerate(text):
+        if state[1]:
+            if char.isspace():
+                state[0], state[1] = True, False
+            elif char not in SENTENCE_CLOSERS:
+                state[1] = False  # 3.5、e.g 这种标点后面没有空格，不是句末
+        if state[0] and not char.isspace() and char not in SENTENCE_OPENERS:
+            if "a" <= char <= "z":
+                char = char.upper()
+            state[0] = False
+        out.append(char)
+        if char in "!?":
+            state[1] = True
+        elif char == ".":
+            before = text[:index]
+            word = PREVIOUS_WORD.search(before)
+            ellipsis = before.endswith(".") or text[index + 1:index + 2] == "."
+            initial = bool(word) and len(word.group(1)) == 1 and word.group(1).isupper()  # 人名缩写 J. Smith
+            dotted = bool(word) and "." in word.group(1)  # U.S.、e.g.、i.e. 这种中间带点的缩写
+            state[1] = not (ellipsis or initial or dotted or (word and word.group(1).lower() in NOT_SENTENCE_END))
+    return "".join(out)
+
+
+def autocorrect(state):
+    if not state.env.get("autocorrect"):
+        return
+    for token in state.tokens:
+        if token.type != "inline" or not token.children:
+            continue
+        sentence = [True, False]
+        for child in token.children:
+            if child.type == "text":
+                child.content = capitalize_sentences(fix_lone_i(SPACE_AFTER.sub(r"\1\2 ", child.content)), sentence)
+            elif child.type in ("softbreak", "hardbreak"):
+                capitalize_sentences(" ", sentence)
+            elif not child.type.endswith(("_open", "_close")):  # 代码、公式、图片、HTML：当成一个词，后面不再是句首
+                sentence[0] = sentence[1] = False
+
+
 # ---------- 中文里的粗体 ----------
 # 标准 Markdown 里，** 一边是中文字、另一边是标点时不算粗体：“的**“第一阶段”**”、“（ILAS）**流程”都会原样显示 **。
 # 这里放宽：** 外侧是中日韩文字时，当作外侧是空格来判断。只对 * 生效，_ 的规则不变；
@@ -295,6 +362,7 @@ def make_markdown():
     md.core.ruler.push("strip_quote_markers", strip_quote_markers)
     md.core.ruler.after("inline", "split_lines", split_lines)
     md.core.ruler.after("split_lines", "replace_emoji", replace_emoji)
+    md.core.ruler.after("replace_emoji", "autocorrect", autocorrect)  # frontmatter 写 autocorrect: true 时才生效
     md.block.ruler.before("paragraph", "video", video_block, {"alt": ["paragraph"]})
     md.block.ruler.before("html_block", "tag_line", tag_line)
     md.add_render_rule("video", render_video)
