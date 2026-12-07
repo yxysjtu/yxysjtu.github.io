@@ -14,7 +14,7 @@ import re
 from urllib.parse import parse_qs
 
 from markdown_it import MarkdownIt
-from markdown_it.rules_inline.state_inline import Scanned, StateInline
+from markdown_it.rules_inline.state_inline import Delimiter, Scanned, StateInline
 from mdit_py_plugins.anchors import anchors_plugin
 from mdit_py_plugins.container import container_plugin
 from mdit_py_plugins.dollarmath import dollarmath_plugin
@@ -299,7 +299,7 @@ def autocorrect(state):
 
 # ---------- 中文里的粗体 ----------
 # 标准 Markdown 里，** 一边是中文字、另一边是标点时不算粗体：“的**“第一阶段”**”、“（ILAS）**流程”都会原样显示 **。
-# 这里放宽：** 外侧是中日韩文字时，当作外侧是空格来判断。只对 * 生效，_ 的规则不变；
+# 这里放宽：** 外侧是中日韩文字时，当作外侧是空格来判断。对 * 和高亮的 = 生效，_ 的规则不变；
 # markdown-it-py 不能按解析器替换这条规则，所以改的是全局的函数，但只对 make_markdown() 建的解析器生效。
 CJK_CHAR = re.compile(r"[⺀-⿿぀-ヿ㄀-ㇿ㐀-䶿一-鿿가-힯豈-﫿＀-￯]")
 _scan_delims = StateInline.scanDelims
@@ -307,10 +307,11 @@ _scan_delims = StateInline.scanDelims
 
 def _scan_delims_cjk(self, start, canSplitWord):
     result = _scan_delims(self, start, canSplitWord)
-    if not getattr(self.md, "cjk_emphasis", False) or self.src[start] != "*":
+    marker = self.src[start]
+    if not getattr(self.md, "cjk_emphasis", False) or marker not in "*=":
         return result
     end = start
-    while end < self.posMax and self.src[end] == "*":
+    while end < self.posMax and self.src[end] == marker:
         end += 1
     before = self.src[start - 1] if start > 0 else " "
     after = self.src[end] if end < self.posMax else " "
@@ -320,6 +321,39 @@ def _scan_delims_cjk(self, start, canSplitWord):
 
 
 StateInline.scanDelims = _scan_delims_cjk
+
+
+# ---------- 高亮 ==文字== ----------
+# 生成 <mark>，颜色由 CSS 决定。规则和 ~~删除线~~ 一样：== 要紧贴文字，所以 a == b 不算；只认正好两个等号
+def mark_tokenize(state, silent):
+    if silent or state.src[state.pos] != "=":
+        return False
+    scanned = state.scanDelims(state.pos, True)
+    if scanned.length < 2:
+        return False
+    token = state.push("text", "", 0)
+    token.content = "=" * scanned.length
+    if scanned.length == 2:
+        state.delimiters.append(Delimiter(marker=ord("="), length=0, token=len(state.tokens) - 1, end=-1,
+                                          open=scanned.can_open, close=scanned.can_close))
+    state.pos += scanned.length
+    return True
+
+
+def _mark_pairs(state, delimiters):
+    for delimiter in delimiters:
+        if delimiter.marker != ord("=") or delimiter.end == -1:
+            continue
+        for index, kind, nesting in ((delimiter.token, "mark_open", 1), (delimiters[delimiter.end].token, "mark_close", -1)):
+            token = state.tokens[index]
+            token.type, token.nesting, token.tag, token.markup, token.content = kind, nesting, "mark", "==", ""
+
+
+def mark_post_process(state):
+    _mark_pairs(state, state.delimiters)
+    for meta in state.tokens_meta:
+        if meta and "delimiters" in meta:
+            _mark_pairs(state, meta["delimiters"])
 
 
 # 一行只有图片、录音、视频这类标签（Typora 写的 <img src=... style="zoom:50%"> 就是这样），
@@ -359,6 +393,8 @@ def make_markdown():
         .use(tasklists_plugin)
         .use(anchors_plugin, max_level=4)
     )
+    md.inline.ruler.after("strikethrough", "mark", mark_tokenize)
+    md.inline.ruler2.after("strikethrough", "mark", mark_post_process)
     md.core.ruler.push("strip_quote_markers", strip_quote_markers)
     md.core.ruler.after("inline", "split_lines", split_lines)
     md.core.ruler.after("split_lines", "replace_emoji", replace_emoji)

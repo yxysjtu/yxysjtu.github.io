@@ -223,6 +223,8 @@ a.tag:hover { background: var(--surface-hover); color: var(--text); }
 .prose hr { border: 0; border-top: 1px solid var(--border); margin: 2em 0; }
 .prose li > p { margin: .3em 0; }
 .prose code { padding: 1px 5px; border-radius: 4px; background: var(--surface); font: .9em/1.5 Consolas, Menlo, "Courier New", monospace; }
+/* 正文里 ==高亮== 的文字，浅橙色；和编辑器的 document.css 一致。搜索结果的 mark 仍是上面的黄色 */
+.prose mark { padding: 0 .1em; border-radius: 2px; background: #ffe0b2; color: inherit; }
 .prose pre { overflow-x: auto; padding: 14px 16px; border-radius: var(--radius); background: var(--surface); line-height: 1.5; }
 .prose pre code { padding: 0; background: none; font-size: 14px; }
 .prose table { display: block; overflow-x: auto; border-collapse: collapse; margin: 1em 0; }

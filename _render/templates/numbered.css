@@ -1,5 +1,8 @@
 /* 内置 numbered 的基础版式：图组、公式编号、分页符和引用要靠这些规则才能正常显示。字体、字号这些外观由模板决定，比如 report.css */
 
+/* 题目：直接用 numbered 时显示成不编号的大标题，和不用模板的文档的题目一样大。article、report 这些模板写在后面，会盖过这里 */
+.doc-title { margin: 0 0 .6em; font-size: 30px; font-weight: 700; line-height: 1.3; }
+
 /* 图 */
 .figure { margin: 1em 0; text-align: center; text-indent: 0; }
 .figure img { display: block; max-width: 100%; margin: 0 auto; }

@@ -2,6 +2,8 @@
 from pathlib import Path
 
 MARKDOWN_SUFFIXES = (".md", ".markdown")
+HTML_SUFFIXES = (".html", ".htm")
+LISTED_SUFFIXES = MARKDOWN_SUFFIXES + HTML_SUFFIXES
 
 
 class ApiError(Exception):
@@ -40,6 +42,14 @@ def markdown_path(root, rel):
     path = content_path(root, rel)
     if path.suffix.lower() not in MARKDOWN_SUFFIXES:
         raise ApiError(400, "Only Markdown files can be edited")
+    return path
+
+
+def listed_path(root, rel):
+    """文件树里列出的文件：Markdown 能编辑，HTML 只能看。两种都能重命名、移动、删除。"""
+    path = content_path(root, rel)
+    if path.suffix.lower() not in LISTED_SUFFIXES:
+        raise ApiError(400, "Only Markdown and HTML files can be changed here")
     return path
 
 

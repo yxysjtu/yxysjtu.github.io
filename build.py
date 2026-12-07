@@ -954,9 +954,13 @@ def remove_file_links():
     base = SITE / FILES
     if not base.exists():
         return
-    for path in sorted(base.rglob("*"), key=lambda p: len(p.parts), reverse=True):
-        if os.path.isjunction(path) or path.is_symlink():
-            os.rmdir(path) if os.path.isjunction(path) else path.unlink()
+    # 自己一层层往下找，遇到链接就拆掉、不进去：rglob 会顺着链接走进整个电子书文件夹，慢而且没必要
+    for folder, dirs, _ in os.walk(base):
+        for name in list(dirs):
+            path = Path(folder) / name
+            if os.path.isjunction(path) or path.is_symlink():
+                os.rmdir(path) if os.path.isjunction(path) else path.unlink()
+                dirs.remove(name)
 
 
 def card(root, url, icon, title, meta, summary="", badge=""):
